@@ -833,3 +833,20 @@ button:not(.num-card) { touch-action:manipulation }
   .top-bar .paper-btn {padding:0 8px;font-size:14px}
   .card-tray.tray-explore {gap:4px}
 }
+
+.grid-fact-cell { position:relative }
+.num-card[data-sticker]::before,
+.grid-fact-cell[data-sticker]::before {
+  content:attr(data-sticker);
+  position:absolute;
+  top:1px;
+  left:1px;
+  font-size:12px;
+  line-height:1;
+  pointer-events:none;
+}
+.grid-fact-cell[data-sticker]::before { font-size:10px }
+@media (max-width:599px) {
+  .grid-fact-cell[data-sticker]::before { display:none }
+  .num-card[data-sticker]::before { font-size:9px }
+}

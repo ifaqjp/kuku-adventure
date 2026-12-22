@@ -2,7 +2,9 @@
 // Every single dan (1〜9) is its own completely distinct 3D pop-up world with custom terrain,
 // custom 3D landmarks, custom wildlife/weather, custom multiplication pads, & curved 3D page-turns!
 import * as THREE from '../vendor/three.module.min.js';
-import { makeKero, basketParts, grove } from './forest.js';
+import { makeRailway } from './railway.js';
+import { makeStoryModel } from './story-pieces.js';
+import { makeKero, grove } from './forest.js';
 import * as P2 from '../lib/paperkit-2d.js';
 import {
   paperTextures, paperMaterial, makeCard, crossCard, hinge,
@@ -39,18 +41,6 @@ import {
 } from './world-props.js';
 import { DAN_THEMES } from './kuku-data.js';
 
-const SUBITIZE_POS = {
-  1: [[0, 0]],
-  2: [[-0.42, 0], [0.42, 0]],
-  3: [[-0.46, 0.24], [0.46, 0.24], [0, -0.34]],
-  4: [[-0.42, -0.32], [0.42, -0.32], [-0.42, 0.34], [0.42, 0.34]],
-  5: [[-0.5, -0.36], [0.5, -0.36], [0, 0.02], [-0.5, 0.40], [0.5, 0.40]],
-  6: [[-0.54, -0.32], [0, -0.32], [0.54, -0.32], [-0.54, 0.34], [0, 0.34], [0.54, 0.34]],
-  7: [[-0.56, -0.44], [0, -0.44], [0.56, -0.44], [0, 0.02], [-0.56, 0.46], [0, 0.46], [0.56, 0.46]],
-  8: [[-0.62, -0.34], [-0.21, -0.34], [0.21, -0.34], [0.62, -0.34], [-0.62, 0.36], [-0.21, 0.36], [0.21, 0.36], [0.62, 0.36]],
-  9: [[-0.56, -0.46], [0, -0.46], [0.56, -0.46], [-0.56, 0.02], [0, 0.02], [0.56, 0.02], [-0.56, 0.48], [0, 0.48], [0.56, 0.48]],
-};
-
 function padPositionsFor(b) {
   const cx = 0.7, cz = 1.75;
   if (b === 1) return [[cx, cz, 1.32]];
@@ -61,7 +51,7 @@ function padPositionsFor(b) {
   if (b === 6) return [[cx - 3.1, cz - 1.55, 1.03], [cx, cz - 1.55, 1.03], [cx + 3.1, cz - 1.55, 1.03], [cx - 3.1, cz + 1.6, 1.03], [cx, cz + 1.6, 1.03], [cx + 3.1, cz + 1.6, 1.03]];
   if (b === 7) return [[cx - 3.7, cz - 1.65, 0.94], [cx - 1.25, cz - 1.65, 0.94], [cx + 1.25, cz - 1.65, 0.94], [cx + 3.7, cz - 1.65, 0.94], [cx - 2.55, cz + 1.65, 0.96], [cx, cz + 1.65, 0.96], [cx + 2.55, cz + 1.65, 0.96]];
   if (b === 8) return [[cx - 3.7, cz - 1.65, 0.92], [cx - 1.25, cz - 1.65, 0.92], [cx + 1.25, cz - 1.65, 0.92], [cx + 3.7, cz - 1.65, 0.92], [cx - 3.7, cz + 1.65, 0.92], [cx - 1.25, cz + 1.65, 0.92], [cx + 1.25, cz + 1.65, 0.92], [cx + 3.7, cz + 1.65, 0.92]];
-  return [[cx - 3.15, cz - 2.35, 0.88], [cx, cz - 2.35, 0.88], [cx + 3.15, cz - 2.35, 0.88], [cx - 3.15, cz + 0.1, 0.88], [cx, cz + 0.1, 0.88], [cx + 3.15, cz + 0.1, 0.88], [cx - 3.15, cz + 2.55, 0.88], [cx, cz + 2.55, 0.88], [cx + 3.15, cz + 2.55, 0.88]];
+  return [[cx - 3.15, cz - 3.05, 0.88], [cx, cz - 3.05, 0.88], [cx + 3.15, cz - 3.05, 0.88], [cx - 3.15, cz + 0.1, 0.88], [cx, cz + 0.1, 0.88], [cx + 3.15, cz + 0.1, 0.88], [cx - 3.15, cz + 3.25, 0.88], [cx, cz + 3.25, 0.88], [cx + 3.15, cz + 3.25, 0.88]];
 }
 
 const MOOD_PRESETS = {
@@ -126,7 +116,7 @@ export class KukuPopupBookScene {
     this.arrayFact = null;
     this.padGroups = [];
     this.padMeshes = [];
-    this.tokenMaterials = new Map();
+    this.storyModels = new Map();
     this.padMaterials = new Map();
 
     // Animated rigs across all 9 pages
@@ -262,9 +252,10 @@ export class KukuPopupBookScene {
     this._ensurePageBuilt(this.curPageDan);
     this._buildActors();
     this._buildFXPools();
-    this._buildTokenAndPadCache();
+    this._buildPadCache();
     this._buildArrayStage();
-    this.basket = basketParts(this.paper);
+    this.railway = makeRailway(this.paper);
+    this.dioramaRoot.add(this.railway.root);
 
     for (const h of this.hinges) h.reset(0);
     this._applyPresetCamera('cover', true);
@@ -470,9 +461,10 @@ export class KukuPopupBookScene {
       addClouds(1, '#fff8e8', 61);
       const sunCard = makeCard(sunOutline(1.75), { paint: paintSun(), paper: this.paper, thickness: 0.09, pxPerUnit: 38, folds: [], seed: 55 });
       const sunWrap = new THREE.Group(); sunWrap.add(sunCard);
-      const sunHinge = this._addPopup(sunWrap, { x: -1.8, z: -7.8, y: Y + 4.4, size: 0.55, order: 6.5, sway: 0.2, pageDan: 1, squash: true });
+      sunCard.position.y = -1.75 * 1.1;
+      const sunHinge = this._addPopup(sunWrap, { x: -1.8, z: -6.5, y: Y + 5.2, size: 0.55, order: 6.5, sway: 0.2, pageDan: 1, squash: true });
       this._registerInteractive(sunWrap, 'sun');
-      this.sunRig = { wrap: sunWrap, card: sunCard, hinge: sunHinge, spinBoost: 0 };
+      this.sunRig = { wrap: sunWrap, hinge: sunHinge, spinBoost: 0 };
 
       this._buildBridge(0.2, -4.3, Y, 1);
       const p1Tree = crossCard(sakuraTreeOutline(12), { paint: paintSakuraTree(), paper: this.paper, thickness: 0.08, pxPerUnit: 30, seed: 12 });
@@ -672,7 +664,7 @@ export class KukuPopupBookScene {
       const plants = [25, 46, 63, 78].map(seed => grove(this.paper, seed));
       const rand = P2.rng(771);
       for (const side of [-1,1]) {
-        for (const [cx,cz,sz] of [[3.6,-5.9,1.6],[6.8,-6.1,1.9],[10.7,-5.8,1.7],[11.8,.9,1.24],[10.3,4.9,1.1],[8.1,6.88,1.18],[4.3,7.34,.94],[5.55,-2.15,.86]]) {
+        for (const [cx,cz,sz] of [[3.6,-5.9,1.6],[6.8,-6.1,1.9],[10.7,-5.8,1.7],[11.8,.9,1.24],[10.3,4.9,1.1],[8.55,5.91,1.18],[8.05,3.27,.94],[5.55,-2.15,.86]]) {
           for (let n=0;n<3;n++) {
             const plant = plants[Math.floor(rand()*4)].clone();
             plant.scale.setScalar(sz*(.64+rand()*.52));
@@ -756,7 +748,7 @@ export class KukuPopupBookScene {
       const moonCard = makeCard(moonOutline(1.6), { paint: paintMoon(), paper: this.paper, thickness: 0.09, pxPerUnit: 38, glow: 1.7, glowColor: '#ffea80', folds: [], seed: 909 });
       this.glowCards.push(moonCard);
       const moonWrap = new THREE.Group(); moonWrap.add(moonCard);
-      this.moonRig = { wrap: moonWrap, hinge: this._addPopup(moonWrap, { x: 2.2, z: -7.8, y: Y + 4.4, size: 0.55, order: 6.6, sway: 0.25, pageDan: 9, squash: true }) };
+      this.moonRig = { wrap: moonWrap, hinge: this._addPopup(moonWrap, { x: 2.2, z: -6.5, y: Y + 5.2, size: 0.55, order: 6.6, sway: 0.25, pageDan: 9, squash: true }) };
       this._registerInteractive(moonWrap, 'moon');
 
       const starMat = paperMaterial({ color: '#ffe574', emissive: '#ffde58', emissiveIntensity: 1.5 });
@@ -986,7 +978,7 @@ export class KukuPopupBookScene {
     this.frogRig.root.add(rcWrap); this.rainCloudRig = rcWrap;
 
     // 4 Chorus Baby Frogs (Page 4 Farm Chorus!)
-    for (const [i, [mx, mz, myaw]] of [[-8.6, 5.5, 0.25], [7.8, 4.9, -0.3], [-4.2, 5.8, 0.12], [4.1, 5.8, -0.15]].entries()) {
+    for (const [i, [mx, mz, myaw]] of [[-8.6, 5.5, 0.25], [7.8, 4.9, -0.3], [-10.2, 3.9, 0.12], [9.6, 3.8, -0.15]].entries()) {
       const mf = this._createFrogPuppet(0.5, true);
       mf.joyJump = 0;
       mf.hinge = this._addPopup(mf.root, { x: mx, z: mz, y: Y, yaw: myaw, size: 0.28, order: 0.5, sway: 0.14, pageDan: 4, squash: true });
@@ -1122,13 +1114,7 @@ export class KukuPopupBookScene {
     }
   }
 
-  _buildTokenAndPadCache() {
-    const kinds = ['sun', 'koi', 'dragonfly', 'frog', 'lotus', 'petal', 'mushroom', 'star', 'firefly'];
-    for (const k of kinds) {
-      const spec = getTokenSpec(k);
-      const card = makeCard(spec.outline, { paint: spec.paint, paper: this.paper, thickness: 0.055, pxPerUnit: 40, glow: k === 'firefly' ? 1.4 : 0, glowColor: '#ffe066', seed: 800 + kinds.indexOf(k) });
-      this.tokenMaterials.set(k, { geometry: card.geometry, material: card.material });
-    }
+  _buildPadCache() {
     const styles = ['lily', 'shell', 'blossom', 'clover', 'biscuit', 'cloud', 'stump', 'ice', 'moon'];
     for (const st of styles) {
       const tex = this._trackTex(paintThemedPadCanvas(st, 256, 256, 700 + styles.indexOf(st)));
@@ -1271,9 +1257,10 @@ export class KukuPopupBookScene {
     this.clearArray();
     this.arrayFact = { a, b }; this.arrayVisible = true;
     const theme = DAN_THEMES[a] || DAN_THEMES[1];
-    const tokenAsset = this.tokenMaterials.get(theme.token);
+    if (!this.storyModels.has(a)) this.storyModels.set(a, makeStoryModel(this.paper, a));
+    const template = this.storyModels.get(a);
     const padMats = this.padMaterials.get(theme.padStyle) || this.padMaterials.get('lily');
-    const pads = padPositionsFor(b), subPos = SUBITIZE_POS[a] || SUBITIZE_POS[1], Y = 0.82;
+    const pads = padPositionsFor(b), Y = 0.82;
 
     this._moveFrogToHost(true);
     pads.forEach(([px, pz, padScale], idx) => {
@@ -1284,33 +1271,17 @@ export class KukuPopupBookScene {
       padMesh.position.y = 0.032; padMesh.receiveShadow = true; padMesh.userData.padIndex = idx;
       group.add(padMesh); this.padMeshes.push(padMesh);
 
-      const tokenScale = (a <= 3 ? 1.18 : a <= 5 ? 0.98 : a <= 7 ? 0.86 : 0.76) * padScale;
-      const tokens = [];
-      if (a === 7) {
-        const basket = this.basket.basket.clone();
-        basket.scale.setScalar(padScale);
-        basket.rotation.x = -.49;
-        basket.position.set(0,.06,.81*padScale);
-        group.add(basket);
-        for (let i=0;i<7;i++) {
-          const back = i<3;
-          const tm = this.basket.shroom.clone();
-          tm.scale.setScalar(.93*padScale);
-          tm.position.set((back ? i-1 : i-4.5)*.505*padScale,(back ? .63 : .34)*padScale,(back ? .107 : .37)*padScale);
-          tm.rotation.x = -.47;
-          group.add(tm);
-          tokens.push(tm);
-        }
-      } else for (const [tx, tz] of subPos) {
-        const tm = new THREE.Mesh(tokenAsset.geometry, tokenAsset.material);
-        tm.scale.setScalar(tokenScale); tm.position.set(tx * padScale * 0.92, 0.068, tz * padScale * 0.84);
-        tm.rotation.x = -0.26; tm.castShadow = tm.receiveShadow = true; group.add(tm); tokens.push(tm);
-      }
+      const model = template.clone();
+      model.position.set(0, .075, .54*padScale);
+      model.scale.setScalar(padScale * (b === 9 ? .925 : 1));
+      group.add(model);
+      const tokens = model.children.filter(child => child.userData.countable);
+      for (const part of model.children) part.userData.padIndex = idx;
       const spring = new FlapSpring({ size: 0.25, p: animate ? 0 : 1 });
       group.visible = !animate && !manual;
       this.arrayRoot.add(group);
       this.padGroups.push({
-        group, padMesh, padMats, tokens, spring, delay: manual ? Infinity : idx * 0.06, started: !animate && !manual,
+        group, padMesh, padMats, model, tokens, spring, delay: manual ? Infinity : idx * 0.06, started: !animate && !manual,
         bounce: new Spring({ value: 0, hz: 3.4, zeta: 0.42 }), baseY: Y, highlighted: false,
       });
     });
@@ -1323,10 +1294,13 @@ export class KukuPopupBookScene {
     this.padGroups = []; this.padMeshes = []; this.arrayVisible = false; this.arrayFact = null;
   }
 
-  presentBasket(index) {
+  presentGroup(index) {
     this.padGroups[index].delay = 0;
     this.highlightPad(index);
     this.frogRig.waveTime = .36;
+    if (this.arrayFact.a === 1) this.frogRig.joyJump = .94;
+    if (this.arrayFact.a === 4 && this.windmillRig) this.windmillRig.speedBoost = 2;
+    if (this.arrayFact.a === 6) this.balloons[index % 3].boost = 1.1;
   }
 
   highlightPad(index) {
@@ -1420,6 +1394,30 @@ export class KukuPopupBookScene {
     if (isHappy) this.frogRig.waveTime = 1.8;
   }
 
+  finishStory(dan) {
+    this.celebrate();
+    // Frame the landmark that reacts to the child's answer.
+    const views = {
+      1: [-1.8, 5.8, -6.5, 21, 23],
+      2: [8.35, 2.1, 1.35, 23, 19],
+      3: [-7.6, 2.6, -2.7, 22, 23],
+      4: [-8.2, 3.4, -3.1, 24, 23],
+      5: [.4, 3.8, -4.3, 22, 23],
+      6: [.2, 5.8, -5.4, 18, 27],
+      7: [7.25, 2.3, -1.3, 22, 20],
+      8: [8.2, 2.7, -2.15, 23, 21],
+      9: [4.3, 3.4, -.1, 23, 21],
+    };
+    this.rewardView = views[dan];
+    this.setCameraPreset('reward');
+    const [x,y,z] = this.rewardView;
+    this.burstSparkles(x,y,z,16);
+    if (dan === 1) this.sunRig.spinBoost = 4.5;
+    if (dan === 2) this.octopusRig.bounce = 3.0;
+    if (dan === 3 || dan === 5) this.showerPetals(x);
+    if (dan === 9) this.fairyRig.spinBoost = 2.3;
+  }
+
   celebrate() {
     this.celebrateTimer = 2.0; this.rainTimer = 0;
     if (this.rainCloudRig) this.rainCloudRig.visible = false;
@@ -1434,7 +1432,7 @@ export class KukuPopupBookScene {
     if (this.curPageDan === 9) this.launchShootingStar();
     if (this.curPageDan === 4 && this.windmillRig) this.windmillRig.speedBoost = 5.0;
     if (this.curPageDan === 6) for (const bl of this.balloons) bl.boost = 2.4;
-    if (this.curPageDan === 8) this.snowmanBounce = 1.2;
+    if (this.curPageDan === 8) this.snowmanBounce = 3.0;
     if (this.curPageDan === 4) for (const mf of this.miniFrogs) mf.joyJump = 0.85;
   }
 
@@ -1510,10 +1508,18 @@ export class KukuPopupBookScene {
       this.camPitch = 38; this.camDist = Math.max(51, distForWidth(36)); this.camTarget.set(0, 2, 0);
     } else if (preset === 'greet') {
       this.camPitch = isPortrait ? 26 : 18; this.camDist = Math.max(17, distForWidth(8)); this.camTarget.set(-.3, 2.64, 3.0);
-    } else if (preset === 'basket') {
+    } else if (preset === 'group') {
       this.camPitch = 28; this.camDist = Math.max(12, distForWidth(6.5)); this.camTarget.set(.7, 1.32, 2.35);
-    } else if (preset === 'door') {
-      this.camPitch = 22; this.camDist = Math.max(20, distForWidth(isPortrait ? 9.5 : 15)); this.camTarget.set(isPortrait ? 7.45 : 6.4, 2.3, -1.3);
+    } else if (preset === 'train') {
+      this.camYaw = 9;
+      this.camPitch = 16;
+      this.camDist = distForWidth(isPortrait ? 11.1 : 13.2);
+      this.camTarget.set(-.35, 2.24, 8.2);
+    } else if (preset === 'reward') {
+      const [x,y,z,pitch,distance] = this.rewardView;
+      this.camPitch = pitch;
+      this.camDist = Math.max(distance, distForWidth(isPortrait ? 10.6 : 15));
+      this.camTarget.set(x,y,z);
     } else if (preset === 'pond') {
       this.camPitch = 36; this.camDist = Math.max(short ? 40 : 34, distForWidth(isPortrait ? (tablet ? 23.6 : 18) : 27)); this.camTarget.set(0, 1.25, isPortrait ? 5.4 : short ? 4.25 : 2.42);
     } else {
@@ -1609,8 +1615,13 @@ export class KukuPopupBookScene {
       const p = toNDC(ev); ray.setFromCamera(p, this.camera);
       if (!this.isOpen && this.coverHitMesh) { if (ray.intersectObject(this.coverHitMesh, false).length > 0 && this.onCoverClick) this.onCoverClick(); return; }
       if (!this.isOpen || this.openPhase !== 'ready' || this.pageFlip.active) return;
+      if (this.railway.root.visible && ray.intersectObject(this.railway.train, true).length) {
+        this.onWorldInteract?.('train');
+        return;
+      }
       if (this.padMeshes.length > 0) {
-        const ph = ray.intersectObjects(this.padMeshes.filter(m=>m.parent.visible), false);
+        const ph = ray.intersectObjects(this.padGroups.filter(pg => pg.group.visible)
+          .flatMap(pg => [pg.padMesh, ...pg.model.children]), false);
         if (ph.length > 0 && this.onPadClick) { this.onPadClick(ph[0].object.userData.padIndex); return; }
       }
       const vis = this.interactiveTargets.filter((m) => { let c = m; while (c) { if (!c.visible) return false; c = c.parent; } return true; });
@@ -1668,6 +1679,11 @@ export class KukuPopupBookScene {
       if (h.squash) { const s = Math.max(0.001, Math.min(1.15, h.p)); h.pivot.scale.set(s, s, s); }
     }
 
+    const arriving = this.camPreset === 'train';
+    const stationOpen = this.isOpen && !this.pageFlip.active &&
+      (arriving || this.camPreset === 'overview');
+    this.railway.update(dt, stationOpen, this.curPageDan, arriving);
+
     // Camera glide
     const camEase = 1 - Math.exp(-4.0 * dt);
     this.camCurYaw += (this.camYaw - this.camCurYaw) * camEase;
@@ -1702,8 +1718,8 @@ export class KukuPopupBookScene {
     for (const cl of this.clouds) cl.hinge.group.position.x = cl.baseX + Math.sin(t * 0.35 + cl.phase) * 0.55;
     if (this.sunRig) {
       this.sunRig.spinBoost = Math.max(0, this.sunRig.spinBoost - dt * 1.4);
-      this.sunRig.card.rotation.z += dt * this.sunRig.spinBoost * 2.2;
-      if (this.sunRig.spinBoost <= 0.01) this.sunRig.card.rotation.z = THREE.MathUtils.lerp(this.sunRig.card.rotation.z, Math.sin(t * 1.1) * 0.08, dt * 3);
+      this.sunRig.wrap.rotation.z = Math.sin(t * 1.1) * .08 + Math.sin(t * 6) * this.sunRig.spinBoost * .09;
+      this.sunRig.wrap.position.y = (.5 + .5 * Math.sin(t * 4)) * this.sunRig.spinBoost * .13;
     }
     if (this.windmillRig) {
       this.windmillRig.speedBoost = Math.max(0, this.windmillRig.speedBoost - dt * 1.5);
@@ -1716,11 +1732,11 @@ export class KukuPopupBookScene {
     }
     if (this.snowmanHinge) {
       this.snowmanBounce = Math.max(0, this.snowmanBounce - dt * 1.8);
-      this.snowmanHinge.pivot.position.y = Math.sin(this.snowmanBounce * Math.PI) * 1.4;
+      this.snowmanHinge.pivot.position.y = Math.abs(Math.sin(this.snowmanBounce * Math.PI)) * 1.1;
     }
     if (this.octopusRig) {
       this.octopusRig.bounce = Math.max(0, this.octopusRig.bounce - dt * 1.8);
-      this.octopusRig.wrap.position.y = Math.sin(this.octopusRig.bounce * Math.PI) * 1.2;
+      this.octopusRig.wrap.position.y = Math.abs(Math.sin(this.octopusRig.bounce * Math.PI)) * 1.1;
     }
     if (this.paperPlaneRig && this.paperPlaneRig.active) {
       const pa = t * 0.95;
@@ -1783,15 +1799,28 @@ export class KukuPopupBookScene {
       if (!pg.started) { pg.delay -= dt; if (pg.delay <= 0) { pg.started = true; pg.spring.set(1); this.spawnRipple(pg.group.position.x, pg.group.position.z); } }
       pg.spring.step(dt); pg.bounce.step(dt);
       pg.group.visible = pg.started;
-      const fold = 1 - pg.spring.p;
-      for (const card of pg.tokens) card.rotation.x = (this.arrayFact.a === 7 ? -.47 : -.26) - fold*1.04;
-      pg.group.position.y = pg.baseY + Math.max(0, pg.bounce.x * 0.14) + Math.sin(t * 2.4 + pg.group.position.x) * 0.03;
-      for (let ti = 0; ti < pg.tokens.length; ti++) pg.tokens[ti].rotation.z = Math.sin(t * 3.2 + ti + pg.group.position.x) * 0.07;
+      const a = this.arrayFact.a;
+      pg.model.rotation.x = -Math.PI/2 + pg.spring.p * (Math.PI/2 - .52);
+      const wave = Math.sin(t*2.4 + pg.group.position.x);
+      pg.group.position.y = pg.baseY + Math.max(0, pg.bounce.x * .10);
+      pg.model.position.y = .075 + (a === 6 ? .075*(1+wave) : 0);
+      if (a === 2) {
+        pg.tokens[0].position.y = .53 + .12*wave;
+        pg.tokens[1].position.y = .53 - .12*wave;
+      }
+      for (let ti = 0; ti < pg.tokens.length; ti++) {
+        const card = pg.tokens[ti];
+        const flutter = Math.sin(t * 2.6 + ti + pg.group.position.x);
+        card.rotation.z = flutter * (a === 8 ? .24 : .045);
+        if (a === 9) card.position.z = .076 + .027*flutter;
+      }
     }
 
     // Wildlife & Weather Pools
     for (const k of this.koiRigs) {
       if (!k.mesh.visible) continue;
+      // Extra fish passing through a counted pair look like another answer.
+      if (this.arrayVisible && this.curPageDan === 2) { k.mesh.position.y = -2; continue; }
       k.angle += dt * k.speed; k.jumpCooldown -= dt;
       if (k.jumpCooldown <= 0 && k.jumpT >= 1) { k.jumpT = 0; k.jumpCooldown = 2.4 + Math.random() * 2.4; this.spawnRipple(k.mesh.position.x, k.mesh.position.z, '#e4fbff'); }
       if (k.jumpT < 1) {
@@ -1805,6 +1834,7 @@ export class KukuPopupBookScene {
       }
     }
     for (const df of this.dragonflies) {
+      df.root.visible = df.active && (!this.arrayVisible || this.camPreset === 'reward');
       if (!df.active) continue;
       df.t += dt; const a = df.t * 0.75 + df.phase;
       df.root.position.set(Math.sin(a) * 6.8 + Math.cos(a * 2) * 1.4, 2.6 + Math.sin(a * 2.1) * 1.15, -0.6 + Math.cos(a * 1.3) * 3.8);
@@ -1815,6 +1845,7 @@ export class KukuPopupBookScene {
       if (!bf.group.visible) continue;
       const a = t * 0.9 + bf.ph;
       bf.group.position.set(Math.cos(a) * bf.rad, 2.2 + Math.sin(a * 2.6) * 0.75, -0.5 + Math.sin(a * 1.4) * 3.5);
+      if (this.arrayVisible) bf.group.position.z -= 5.6;
       bf.group.rotation.y = -a; const fl = Math.sin(t * 18 + bf.ph) * 0.75; bf.lw.rotation.y = fl; bf.rw.rotation.y = -fl;
     }
     if (this.rabbitRig.active) {
@@ -1831,6 +1862,7 @@ export class KukuPopupBookScene {
       const fy = this.fairyRig; fy.t += dt; fy.spinBoost = Math.max(0, fy.spinBoost - dt * 1.2);
       const p = Math.min(1, fy.t / 1.8), sw = t * (1.2 + fy.spinBoost * 2.0);
       fy.root.position.set(4.5 + Math.cos(sw) * 2.6, 1.1 + p * 2.2 + Math.sin(t * 3.2) * 0.35, 0.9 + Math.sin(sw) * 1.8);
+      fy.root.visible = !this.arrayVisible || this.camPreset === 'reward';
       fy.root.rotation.z = Math.sin(t * 2.4) * 0.12;
     }
     for (const b of this.bubbles) {
@@ -1860,6 +1892,7 @@ export class KukuPopupBookScene {
       p.mesh.position.set(p.x, p.y, p.z); p.mesh.rotation.set(t * 2.1 + p.ph, t * 1.3, p.ph);
     }
     for (const ff of this.fireflies) {
+      ff.mesh.visible = this.curPageDan === 9 && (!this.arrayVisible || this.camPreset === 'reward');
       if (!ff.mesh.visible) continue;
       ff.mesh.position.set(ff.bx + Math.sin(t * 0.95 + ff.ph) * 0.9, ff.by + Math.sin(t * 1.8 + ff.ph * 2) * 0.5, ff.bz + Math.cos(t * 0.85 + ff.ph) * 0.8);
       ff.mesh.scale.setScalar(0.55 + 0.5 * Math.sin(t * 4.8 + ff.ph * 3));

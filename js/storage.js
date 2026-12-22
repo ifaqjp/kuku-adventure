@@ -5,7 +5,7 @@ const KEY = 'kero_kuku_popup_v1';
 
 function defaultState() {
   return {
-    baskets: [],
+    stickers: [],
     stars: 0,
     streak: 0,
     bestStreak: 0,
@@ -20,7 +20,11 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaultState();
     const parsed = JSON.parse(raw);
-    return { ...defaultState(), ...parsed, facts: parsed.facts || {} };
+    // The first edition stored multipliers only for the mushroom story.
+    const { baskets = [], ...progress } = parsed;
+    const stickers = new Set(progress.stickers || []);
+    for (const b of baskets) stickers.add('7x' + b);
+    return { ...defaultState(), ...progress, facts: progress.facts || {}, stickers: [...stickers] };
   } catch {
     return defaultState();
   }
@@ -51,11 +55,16 @@ export function getMastery(id) {
   return 'learning';
 }
 
-export function collectBasket(b) {
-  if (!state.baskets.includes(b)) {
-    state.baskets.push(b);
+export function collectSticker(fact) {
+  if (!state.stickers.includes(fact.id)) {
+    state.stickers.push(fact.id);
     save();
   }
+  return stickerCount(fact.a);
+}
+
+export function stickerCount(dan) {
+  return state.stickers.filter(id => id.startsWith(dan + 'x')).length;
 }
 
 export function recordResult(id, outcome) {

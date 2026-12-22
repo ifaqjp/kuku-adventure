@@ -1,6 +1,6 @@
 // Main interactive controller for《ケロちゃんの くくの いけ》(iPad Safari 3D Papercraft Pop-Up Book)
 import { DAN_THEMES, getFact, makeChoices, PRAISE_LINES, ENCOURAGE_LINES, FROG_TAP_LINES } from './kuku-data.js';
-import { getProgress, collectBasket, markCorrected, getMastery, recordResult, getSummary, pickQuizFact, resetProgress } from './storage.js';
+import { getProgress, collectSticker, stickerCount, markCorrected, getMastery, recordResult, getSummary, pickQuizFact, resetProgress } from './storage.js';
 import { KukuAudio } from './audio.js';
 import { KukuPopupBookScene } from './book-scene.js';
 
@@ -81,7 +81,7 @@ function init() {
   document.addEventListener('keydown',e=>{
     if (e.key==='Escape') { hideMenus(); closeMapModal(); }
   });
-  $('reveal').onclick = revealBasket;
+  $('reveal').onclick = revealStory;
   scene.onGreet = () => {
     $('topChrome').classList.remove('hidden');
     $('topBar').classList.add('hidden');
@@ -252,7 +252,7 @@ function renderDanStrip() {
     btn.type = 'button';
     btn.className = 'dan-chip' + (isActive ? ' active' : '');
     btn.style.setProperty('--chip-color', t.color);
-    btn.innerHTML = `<span>${d}のだん</span><span class="chip-sub">${t.name}</span>`;
+    btn.innerHTML = `<span>${d}のだん</span><span class="chip-sub">${t.sticker} ${stickerCount(d)} / 9</span>`;
     btn.addEventListener('click', () => {
       audio.unlock();
       audio.flap(0.22, true);
@@ -282,8 +282,8 @@ function selectDan(dan, { announce = true } = {}) {
     scene.setCameraPreset('overview');
     renderExploreTray();
     updateEquationCard({ a: dan, b: null, ans: null, front: `${dan}のだん・カードを えらんでね`, back: '' });
-    showSpeech(dan===7 ? 'うさぎさんに きのこを とどけよう！ すうじを えらんでね' : theme.desc);
-    if (announce) audio.speak(`${dan}のだん。${theme.title}`);
+    showSpeech(theme.intro);
+    if (announce) audio.speak(`${dan}のだん。${theme.intro}`);
   } else if (state.mode === 'rhythm') {
     state.rhythmStep = 1;
     renderRhythmTray();
@@ -300,7 +300,13 @@ function selectDan(dan, { announce = true } = {}) {
 // ---------------------------------------------------------------------------
 function handleWorldInteract(kind, data = {}) {
   audio.unlock();
-  if (kind === 'frog') {
+  if (kind === 'train') {
+    if (scene.camPreset === 'train' && state.b) {
+      audio.speak(getFact(state.dan, state.b).speechFull);
+    } else {
+      audio.chimeMagic();
+    }
+  } else if (kind === 'frog') {
     audio.chimeRibbit();
     const line = FROG_TAP_LINES[Math.floor(Math.random() * FROG_TAP_LINES.length)];
     showSpeech(line);
@@ -418,6 +424,10 @@ function renderExploreTray() {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'num-card' + (state.b === b ? ' selected' : '') + (mastered ? ' mastered-badge' : '');
+    if (getProgress().stickers.includes(fact.id)) {
+      card.dataset.sticker = DAN_THEMES[state.dan].sticker;
+      card.setAttribute('aria-label', b + '、シール あり');
+    }
     card.innerHTML = `<span>${b}</span><span class="card-tiny">×${b}</span>`;
     wireCardDragAndTap(card, b);
     tray.appendChild(card);
@@ -502,88 +512,75 @@ function triggerExploreFact(a, b) {
   const fact = getFact(a, b);
   audio.cardSnap();
   renderExploreTray();
-  if (a === 7) {
-    tellBasketStory(fact);
-    return;
-  }
-
-  updateEquationCard({
-    a: fact.a,
-    b: fact.b,
-    ans: fact.ans,
-    front: fact.front,
-    back: fact.back,
-  });
-
-  scene.setDanTheme(a, { triggerMagic: true, turnPage: true });
-  scene.showMultiplicationArray(a, b, { animate: true });
-  scene.setCameraPreset('pond');
-  scene.setFrogMood('happy');
-  setTimeout(() => {
-    if (state.open && state.mode === 'explore') scene.setFrogMood('smile');
-  }, 1500);
-
-  showSpeech(`${fact.front} ${fact.back}！（${a} が ${b} つぶんで ${fact.ans}）`);
-  audio.speak(fact.speechFull);
+  tellStory(fact);
 }
 
-// ---------------------------------------------------------------------------
-// Skip-Count Interaction (Tap any lily pad or press かぞえる!)
-// ---------------------------------------------------------------------------
-async function tellBasketStory(f) {
+// Let the child count one group, then the whole collection. Leave time
+// for spoken recall and never advance automatically through the answer.
+async function tellStory(f) {
   const token = state.countingToken;
   const live = () => token === state.countingToken && state.open && state.mode === 'explore';
-  scene.setDanTheme(7,{triggerMagic:false});
-  updateEquationCard({...f,ans:'?',back:'……？',mystery:true});
+  const theme = DAN_THEMES[f.a];
+  scene.setDanTheme(f.a, {triggerMagic: false});
+  scene.setFrogMood('smile');
+  updateEquationCard({...f, ans:'?', back:'……？', mystery:true});
   scene.clearArray();
   $('eqActions').classList.add('hidden');
   while (live() && scene.pageFlip.active) await wait(80);
   if (!live()) return;
-  scene.showMultiplicationArray(7,1);
-  scene.setCameraPreset('basket');
-  showSpeech('ひとつの かごに きのこが 7こ！');
-  await Promise.all([audio.speak('ひとつの かごに、きのこが ななこ。'),wait(1650)]);
+  scene.showMultiplicationArray(f.a, 1);
+  scene.setCameraPreset('group');
+  showSpeech(theme.one + '！');
+  await Promise.all([audio.speak(theme.speech), wait(1750)]);
   if (!live()) return;
   scene.setCameraPreset('pond');
-  showSpeech('かごを ならべよう！');
-  scene.showMultiplicationArray(7,f.b,{manual:true});
+  showSpeech(f.a + 'ずつ かぞえよう！');
+  scene.showMultiplicationArray(f.a, f.b, {manual:true});
   await wait(480);
-  for (let i=0;i<f.b;i++) {
+  for (let i = 1; i <= f.b; i++) {
     if (!live()) return;
-    scene.presentBasket(i);
-    audio.countNote(i);
-    showSpeech(`7こずつ　${i+1} / ${f.b} かご`);
-    if (i+1<f.b) showCountToast(String(7*(i+1)));
+    scene.presentGroup(i-1);
+    audio.countNote(i-1);
+    showSpeech(`${theme.group}　${i} / ${f.b}　（${f.a}ずつ）`);
+    if (i < f.b) showCountToast(String(f.a * i));
     else $('countToast').classList.add('hidden');
-    await wait(i===3 && f.b===8 ? 1000 : 520);
+    await wait(f.b >= 6 && i*2 === f.b ? 940 : 540);
   }
   if (!live()) return;
   scene.resetPadHighlights();
-  $('countToast').classList.add('hidden');
-  state.waiting=true;
+  state.waiting = true;
   showSpeech('ぜんぶで いくつ？ こえに だしてみよう！');
   audio.speak(f.front);
   $('reveal').classList.remove('hidden');
 }
 
-function revealBasket() {
+function revealStory() {
   if (!state.waiting) return;
   cancelActivity();
   const token = state.countingToken;
-  const f=getFact(7,state.b);
+  const f = getFact(state.dan, state.b);
+  const theme = DAN_THEMES[f.a];
   updateEquationCard(f);
-  collectBasket(f.b);
-  scene.celebrate();
-  scene.setCameraPreset('door');
+  const earned = collectSticker(f);
+  renderExploreTray();
+  renderDanStrip();
+  scene.finishStory(f.a);
   audio.chimeSuccess();
   audio.speak(f.speechFull);
-  showSpeech(`${f.front} ${f.back}！　🍄 シール ${getProgress().baskets.length} / 9`);
-  setTimeout(()=>{
-    if (state.countingToken!==token) return;
+  showSpeech(`${f.front} ${f.back}！　${theme.sticker} シール ${earned} / 9`);
+  setTimeout(() => {
+    if (state.countingToken !== token) return;
     scene.setCameraPreset('pond');
     scene.setFrogMood('smile');
-    if (f.b===8) showSpeech('28こ と 28こで 56こ！ ありがとう！');
-  },2250);
+    const halves = f.b >= 4 && f.b % 2 === 0 ? `${f.ans/2} ＋ ${f.ans/2} ＝ ${f.ans}　` : '';
+    showSpeech(halves + theme.ending);
+  }, 5800);
+  setTimeout(() => {
+    if (state.countingToken !== token) return;
+    scene.railway.arrive(f);
+    scene.setCameraPreset('train');
+    showSpeech(theme.ending + '　れっしゃを タップして きこう！');
+  }, 1850);
 }
 
 function handlePadTap(padIdx) {
@@ -797,8 +794,7 @@ function renderQuizChoices(fact) {
 }
 
 function hintLine(a) {
-  const objects=['','はっぱ','かいがら','さくら','クローバー','クッキー','くも','かご','こおり','おつきさま'];
-  return objects[a]+'を タップして かぞえよう！';
+  return DAN_THEMES[a].group + 'を タップして かぞえよう！';
 }
 
 function showQuizHint() {
@@ -880,8 +876,9 @@ function renderMapGrid() {
   const s = getSummary();
   $('mapSummary').textContent = `マスター ${s.mastered} / 81・にがて ${s.weak}・タップすると れんしゅう できるよ！`;
 
-  const baskets = getProgress().baskets;
-  $('stickers').textContent = 'きのこの シール　' + Array.from({length:9},(_,i)=>baskets.includes(i+1)?'🍄':'○').join(' ');
+  const { stickers } = getProgress();
+  $('stickers').textContent = 'シール ' + stickers.length + ' / 81　' +
+    Object.values(DAN_THEMES).map(t => t.sticker + stickerCount(t.dan)).join(' ');
   const grid = $('kukuGrid');
   grid.innerHTML = '';
 
@@ -909,13 +906,13 @@ function renderMapGrid() {
       const cell = document.createElement('button');
       cell.type = 'button';
       cell.className = `grid-fact-cell ${m}`;
+      if (stickers.includes(f.id)) cell.dataset.sticker = DAN_THEMES[a].sticker;
+      cell.setAttribute('aria-label', f.full + (cell.dataset.sticker ? '、シール あり' : ''));
       cell.innerHTML = `<span>${f.ans}</span><small>${a}×${b}</small>`;
       cell.addEventListener('click', () => {
         closeMapModal();
-        setMode('explore');
         state.dan = a;
-        applyThemeCss(a);
-        renderDanStrip();
+        setMode('explore');
         triggerExploreFact(a, b);
       });
       grid.appendChild(cell);
