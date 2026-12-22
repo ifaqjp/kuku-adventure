@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="くくのぼうけん">
+  <title>ケロちゃんの くくの ぼうけん — 3Dしかけえほん</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><text y='52' font-size='52'>🐸</text></svg>">
+  <link rel="apple-touch-icon" href="./kero.png">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <!-- Fullscreen 3D Papercraft Pop-Up Book Canvas -->
+  <div id="stage" aria-label="ケロちゃんのくくのぼうけん 3Dしかけえほん"></div>
+
+  <div id="coverOverlay" class="cover-overlay">
+    <button id="btnOpenBook" type="button" disabled>えほんを よみこみちゅう…</button>
+  </div>
+
+  <!-- Open-Book Top HUD (strictly non-overlapping flex column: bar + optional toast) -->
+  <div id="topChrome" class="top-chrome hidden">
+    <header id="topBar" class="top-bar">
+      <button class="paper-btn book-tab" id="btnDan" aria-controls="danStrip" aria-expanded="false">7のだん ▾</button>
+      <nav class="mode-tabs" role="tablist" aria-label="あそびかた">
+        <button class="mode-tab active" data-mode="explore" role="tab" aria-selected="true" type="button">あそぶ</button>
+        <button class="mode-tab" data-mode="rhythm" role="tab" aria-selected="false" type="button">リズム</button>
+        <button class="mode-tab" data-mode="quiz" role="tab" aria-selected="false" type="button">クイズ</button>
+      </nav>
+
+      <div class="top-actions">
+        <button id="btnMap" class="paper-btn map-btn" type="button" aria-label="くくマップ">
+          <span class="btn-ico">⭐</span><span id="starCount">0</span><span class="btn-txt-lg"> マップ</span>
+        </button>
+        <button id="settings" class="paper-btn" aria-expanded="false" aria-label="せってい">⚙</button>
+        <div id="options" class="hidden">
+        <button id="btnCloseBook" class="paper-btn" type="button">えほんを とじる</button>
+        <button id="btnVoice" class="paper-btn toggle-btn active" type="button" aria-label="こえのオンオフ">🔊</button>
+        <button id="btnBgm" class="paper-btn toggle-btn active" type="button" aria-label="おんがくのオンオフ">🎵</button>
+      </div></div>
+    </header>
+    <div id="danStrip" class="dan-strip hidden" role="group" aria-label="だんをえらぶ"></div>
+
+    <!-- Inline status ribbon cleanly BELOW topBar (never collides!) -->
+    <div id="speechBubble" class="speech-bubble hidden" aria-live="polite">
+      <span class="speech-frog">🐸</span>
+      <span id="speechText">こんにちは！ ケロちゃんだよ！</span>
+    </div>
+  </div>
+
+  <!-- Skip-Count Floating Running Total Badge -->
+  <div id="countToast" class="count-toast hidden"></div>
+
+  <!-- Open-Book Bottom Papercraft Tray + Magic Equation Card -->
+  <section id="bottomHud" class="bottom-hud hidden">
+    <!-- Main Interactive Row: Card Tray + Magic Equation Card -->
+    <div class="hud-row">
+      <div id="cardTray" class="card-tray"></div>
+
+      <div id="equationCard" class="equation-card">
+        <div class="eq-main">
+          <div class="eq-reading" id="eqReading">
+            <span class="read-front" id="readFront">だんを えらんでね</span>
+            <span class="read-back" id="readBack"></span>
+          </div>
+          <div class="eq-formula">
+            <span class="eq-num" id="eqA">7</span>
+            <span class="eq-op">×</span>
+            <span class="eq-slot" id="eqSlot" data-dropzone="true">?</span>
+            <span class="eq-op">=</span>
+            <span class="eq-ans" id="eqAns">?</span>
+          </div>
+        </div>
+        <button id="reveal" class="paper-btn hidden">こたえを みる</button>
+        <div class="eq-actions" id="eqActions">
+          <button id="btnRepeat" class="mini-paper-btn" type="button" aria-label="もういちどきく">🔊<span class="act-txt"> きく</span></button>
+          <button id="btnCount" class="mini-paper-btn accent" type="button" aria-label="かぞえる">👆<span class="act-txt"> かぞえる</span></button>
+        </div>
+        <div class="eq-ribbon" aria-hidden="true"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ghost floating card while touch-dragging -->
+  <div id="dragGhost" class="drag-ghost hidden" aria-hidden="true"></div>
+
+  <!-- 9x9 Mastery Heatmap Modal (くくマップ) -->
+  <div id="mapModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mapTitle">
+    <div class="modal-paper">
+      <div class="modal-head">
+        <div>
+          <h2 id="mapTitle">🐸 くく マスター マップ</h2>
+          <p id="mapSummary" class="modal-sub">タップすると その もんだいを れんしゅう できるよ！</p>
+        </div>
+        <button id="btnCloseMap" class="paper-btn" type="button">✕ とじる</button>
+      </div>
+
+      <div id="stickers"></div>
+      <div class="map-legend">
+        <span><i class="dot mastered"></i> マスター</span>
+        <span><i class="dot learning"></i> とちゅう</span>
+        <span><i class="dot weak"></i> にがて</span>
+        <span><i class="dot unseen"></i> まだ</span>
+      </div>
+
+      <div id="kukuGrid" class="kuku-grid"></div>
+
+      <div class="modal-foot">
+        <button id="btnWeakPractice" class="paper-btn accent-pill" type="button">🔥 にがて とっくん</button>
+        <button id="btnResetProgress" class="paper-btn ghost-pill" type="button">きろくを リセット</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import('./js/app.js').catch(error => { console.error(error);
+      const retry = document.getElementById('btnOpenBook');
+      retry.classList.add('retry');
+      retry.disabled = false;
+      retry.textContent = 'よみこめませんでした。もういちど';
+      retry.onclick = () => location.reload();
+    });
+  </script>
+</body>
+</html>
