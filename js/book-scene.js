@@ -41,6 +41,44 @@ import {
 } from './world-props.js';
 import { DAN_THEMES } from './kuku-data.js';
 
+// Draw repeated paper prints together. Keep the hidden originals in their
+// hinges for animation and direct ray tests. Both batch parents have identity
+// transforms, so the source world matrices can be used without inversion.
+function batchPrints(parent, roots) {
+  const copies = new Map();
+  for (const root of roots) root.traverse(part => {
+    if (!part.isMesh || part.material.length !== 1 || part.scale.x < 0) return;
+    const key = part.geometry.id + '/' + part.material[0].id;
+    if (!copies.has(key)) copies.set(key, []);
+    copies.get(key).push({ root, part });
+  });
+  const batches = [];
+  for (const sources of copies.values()) {
+    if (sources.length < 2) continue;
+    const { part } = sources[0];
+    const mesh = new THREE.InstancedMesh(part.geometry, part.material[0], sources.length);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (const source of sources) source.part.visible = false;
+    parent.add(mesh);
+    batches.push({ mesh, sources });
+  }
+  return batches;
+}
+
+function syncPrints(batches) {
+  for (const { mesh, sources } of batches) {
+    let count = 0;
+    for (const { root, part } of sources) {
+      if (root.visible) mesh.setMatrixAt(count++, part.matrixWorld);
+    }
+    mesh.count = count;
+    mesh.visible = count > 0;
+    if (count) mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
 function padPositionsFor(b) {
   const cx = 0.7, cz = 1.75;
   if (b === 1) return [[cx, cz, 1.32]];
@@ -102,11 +140,10 @@ export class KukuPopupBookScene {
 
     // Scene collections keyed by page 1..9!
     this.hinges = [];
-    this.pageProps = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [], 7: [], 8: [], 9: [] };
     this.builtPages = new Set();
     this._stampCache = {};
     this.glowCards = [];
-    this.lamps = [];
+    this.lamps = new Map();
     this.interactiveTargets = [];
     this.pointerNDC = new THREE.Vector2(0, 0);
     this.activeDan = 7;
@@ -117,6 +154,8 @@ export class KukuPopupBookScene {
     this.padGroups = [];
     this.padMeshes = [];
     this.storyModels = new Map();
+    this.plantBatches = [];
+    this.arrayBatches = [];
     this.padMaterials = new Map();
 
     // Animated rigs across all 9 pages
@@ -180,11 +219,35 @@ export class KukuPopupBookScene {
     });
   }
 
+  // The controls are DOM elements and stay sharp at the native screen scale.
+  _sizeCanvas() {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const cap = this.isMobile ? Math.min(1.2, Math.sqrt(this.pixelBudget / (w*h))) : 2;
+    const ratio = Math.min(window.devicePixelRatio || 1, cap);
+    this.renderer.setDrawingBufferSize(w, h, ratio);
+    this.nextShadowAt = 0;
+  }
+
+  _sampleFrame(ms) {
+    // Ignore isolated stalls (first print, resize, returning from the background).
+    // Stay at the lower resolution until reload to avoid reallocating on each turn.
+    if (!this.isMobile || this.pixelBudget <= 640_000 || !this.isOpen) return;
+    this.slowFrames = Math.max(0, this.slowFrames + (ms > 29 ? 1 : -1));
+    if (this.slowFrames >= 24) {
+      this.pixelBudget = 640_000;
+      this._sizeCanvas();
+    }
+  }
+
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({ antialias: this.isMobile, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobile ? Math.min(1.75, Math.sqrt(2100000 / (innerWidth * innerHeight))) : 2));
-    this.renderer.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
+    this.pixelBudget = 1_000_000;
+    this.slowFrames = 0;
+    this.nextShadowAt = 0;
+    this._sizeCanvas();
     this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = !this.isMobile;
     this.renderer.shadowMap.type = THREE.BasicShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -193,30 +256,42 @@ export class KukuPopupBookScene {
 
     this.renderer.domElement.addEventListener('webglcontextlost', (e) => e.preventDefault());
     const refreshTextures = () => {
+      this.needsFrame = true;
+      this.nextShadowAt = 0;
       for (const tex of this.canvasTextures) tex.needsUpdate = true;
       if (this.paper?.map) this.paper.map.needsUpdate = true;
       if (this.paper?.normalMap) this.paper.normalMap.needsUpdate = true;
     };
     this.renderer.domElement.addEventListener('webglcontextrestored', refreshTextures);
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshTextures(); });
+    // A normal tab switch preserves WebGL resources. Only a lost context needs re-uploads.
+    document.addEventListener('visibilitychange', () => { this.needsFrame = true; });
 
     this.scene = new THREE.Scene();
+    // Update once before syncing instances on touch devices.
+    if (this.isMobile) this.scene.matrixWorldAutoUpdate = false;
     this.scene.background = new THREE.Color('#e8dcc4');
     const w = this.container.clientWidth || window.innerWidth;
     const h = this.container.clientHeight || window.innerHeight;
     this.camera = new THREE.PerspectiveCamera(28, w / h, 2, 240);
 
     this.paper = paperTextures(this.renderer, { color: '#f8f1e3', seed: 7, size: 512, unitsPerTile: 5, fibres: 1.4, mottle: 0.06, normalStrength: 2.4 });
+    if (this.isMobile) {
+      this.paper.compact = true;
+      this.paper.map.anisotropy = this.paper.normalMap.anisotropy = 2;
+    }
     this.lights = paperLights(this.scene, {
       key: '#ffdcb2', keyIntensity: 2.75, keyDir: [-0.76, 0.96, 0.56],
       fill: '#f4e2c8', fillIntensity: 0.96, fillDir: [0.42, 0.52, 1.0],
       sky: '#fff2dc', ground: '#b7a07d', skyIntensity: 0.62,
-      target: new THREE.Vector3(0, 0.8, 0), shadowExtent: 23, mapSize: this.isMobile ? 1024 : 2048, distance: 46,
+      target: new THREE.Vector3(0, 0.8, 0), shadowExtent: this.isMobile ? 18 : 23, mapSize: this.isMobile ? 768 : 2048, distance: 46,
     });
     PAPER_LIGHT.leak.value.set('#a46630');
-    enableSoftShadows(this.lights.key, {
+    if (this.isMobile) {
+      this.lights.key.shadow.intensity = .42;
+      this.lights.key.shadow.normalBias = .045;
+    } else enableSoftShadows(this.lights.key, {
       softness: 0.24, maxPenumbra: 1.15, minPenumbra: 0.02,
-      blockerSamples: this.isMobile ? 8 : 14, filterSamples: this.isMobile ? 12 : 22,
+      blockerSamples: 14, filterSamples: 22,
     });
 
     this.post = null;
@@ -234,7 +309,9 @@ export class KukuPopupBookScene {
 
     this._onResize = () => {
       const cw = this.container.clientWidth || window.innerWidth, ch = this.container.clientHeight || window.innerHeight;
-      this.renderer.setSize(cw, ch); this.camera.aspect = cw / ch; this.camera.updateProjectionMatrix();
+      this.needsFrame = true;
+      this._sizeCanvas();
+      this.camera.aspect = cw / ch; this.camera.updateProjectionMatrix();
       if (this.post) this.post.setSize(cw, ch);
       this._applyPresetCamera(this.camPreset, false);
     };
@@ -408,13 +485,24 @@ export class KukuPopupBookScene {
     h.onStart = (hg) => {
       if (this.audio && Math.random() < 0.28) this.audio.flap(size * 0.7, hg.open > 0.5, THREE.MathUtils.clamp(x / 14, -0.8, 0.8));
     };
-    this.dioramaRoot.add(h.group);
     this.hinges.push(h);
-    if (pageDan != null && this.pageProps[pageDan]) {
-      this.pageProps[pageDan].push(h);
-      h.group.visible = pageDan === this.curPageDan;
-    }
+    h.group.visible = pageDan == null || pageDan === this.curPageDan;
+    if (h.group.visible) this.dioramaRoot.add(h.group);
     return h;
+  }
+
+  _showPageProps(dan) {
+    // Invisible Three.js subtrees still update all their world matrices.
+    // Keep visited pages cached but detached until they are needed again.
+    for (const h of this.hinges) {
+      if (h.pageDan == null) continue;
+      const show = h.pageDan === dan;
+      if (show === h.group.visible) continue;
+      h.group.visible = show;
+      if (show) this.dioramaRoot.add(h.group);
+      else h.group.removeFromParent();
+    }
+    this.nextShadowAt = 0;
   }
 
   _stamp(key, factory) {
@@ -663,15 +751,18 @@ export class KukuPopupBookScene {
       addHills(7, '#407473', '#548571', '#84a261', false, 71);
       const plants = [25, 46, 63, 78].map(seed => grove(this.paper, seed));
       const rand = P2.rng(771);
+      const clusters = [];
       for (const side of [-1,1]) {
         for (const [cx,cz,sz] of [[3.6,-5.9,1.6],[6.8,-6.1,1.9],[10.7,-5.8,1.7],[11.8,.9,1.24],[10.3,4.9,1.1],[8.55,5.91,1.18],[8.05,3.27,.94],[5.55,-2.15,.86]]) {
           for (let n=0;n<3;n++) {
             const plant = plants[Math.floor(rand()*4)].clone();
             plant.scale.setScalar(sz*(.64+rand()*.52));
-            this._addPopup(plant,{x:side*(cx+(n-1)*1.1),z:cz+rand()*.87,yaw:rand()*.35-.18,size:.32,order:cz<0?4:1,sway:.3,pageDan:7});
+            const cluster = this._addPopup(plant,{x:side*(cx+(n-1)*1.1),z:cz+rand()*.87,yaw:rand()*.35-.18,size:.32,order:cz<0?4:1,sway:.3,pageDan:7});
+            clusters.push(cluster.group);
           }
         }
       }
+      if (this.isMobile) this.plantBatches = batchPrints(this.dioramaRoot, clusters);
       this._buildMushroomHouse(8.1, -3.5, Y, 7, '#b8382b', true);
       this._buildMushroomHouse(-8.8, -3.7, Y, 7, '#dc863a', false);
       this._buildBridge(0.0, -4.3, Y, 7);
@@ -879,10 +970,11 @@ export class KukuPopupBookScene {
     innerBox.position.y = 1.18; house.add(innerBox);
 
     if (isMain) {
-      const houseLamp = new THREE.PointLight('#ffbb55', 0, 13, 1.6);
-      houseLamp.position.set(x, Y + 1.6, z + 1.6);
-      this.scene.add(houseLamp);
-      this.lamps.push({ light: houseLamp, k: 1.0, pageDan });
+      // One light moves between the house and the lotus. Adding a new
+      // point light at page turn would recompile every lit shader.
+      this.pageLamp = new THREE.PointLight('#ffbb55', 0, 13, 1.6);
+      this.scene.add(this.pageLamp);
+      this.lamps.set(pageDan, { position: new THREE.Vector3(x, Y+1.6, z+1.6), color: 0xffbb55, distance: 13, k: 1 });
     }
 
     const wallR = 2.05, wallH = 2.55;
@@ -953,9 +1045,7 @@ export class KukuPopupBookScene {
     core.position.y = 0.24 * scale; group.add(core);
 
     if (isMagicLotus) {
-      const lotusLamp = new THREE.PointLight('#ffd464', 0, 11, 1.6);
-      lotusLamp.position.set(x, Y + 1.4, z); this.scene.add(lotusLamp);
-      this.lamps.push({ light: lotusLamp, k: 0.9, pageDan });
+      this.lamps.set(pageDan, { position: new THREE.Vector3(x, Y+1.4, z), color: 0xffd464, distance: 11, k: .9 });
     }
     this._addPopup(group, { x, z, y: Y, size: 0.42, order: 1.6, sway: 0.22, pageDan, squash: true });
     return { group, petals, coreMat, bloomBoost: 0 };
@@ -1056,38 +1146,39 @@ export class KukuPopupBookScene {
   }
 
   _buildFXPools() {
+    const poolSize = n => this.isMobile ? Math.ceil(n / 2) : n;
     // Petals (Page 3 Sakura & Page 5 Candy confetti!)
     const petalMat = paperMaterial({ color: '#f4a4ba', side: THREE.DoubleSide });
     const petalGeo = new THREE.CircleGeometry(0.18, 6);
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < poolSize(30); i++) {
       const m = new THREE.Mesh(petalGeo, petalMat); m.visible = false; this.dioramaRoot.add(m);
       this.petals.push({ mesh: m, x: (Math.random() - 0.5) * 20, y: 2 + Math.random() * 6, z: (Math.random() - 0.5) * 12, ph: Math.random() * 6.28, burst: false });
     }
     // Sea Bubbles (Page 2 Ocean!)
     const bubMat = new THREE.MeshBasicMaterial({ color: '#d8fbff', transparent: true, opacity: 0.72 });
     const bubGeo = new THREE.SphereGeometry(0.16, 8, 8);
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < poolSize(24); i++) {
       const m = new THREE.Mesh(bubGeo, bubMat); m.visible = false; this.dioramaRoot.add(m);
       this.bubbles.push({ mesh: m, x: (Math.random() - 0.5) * 20, y: 1 + Math.random() * 5, z: (Math.random() - 0.5) * 12, ph: Math.random() * 6.28, sp: 0.9 + Math.random() * 0.7 });
     }
     // Snowflakes (Page 8 Winter!)
     const snowMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     const snowGeo = new THREE.OctahedronGeometry(0.13, 0);
-    for (let i = 0; i < 32; i++) {
+    for (let i = 0; i < poolSize(32); i++) {
       const m = new THREE.Mesh(snowGeo, snowMat); m.visible = false; this.dioramaRoot.add(m);
       this.snowflakes.push({ mesh: m, x: (Math.random() - 0.5) * 22, y: 1.5 + Math.random() * 6.5, z: (Math.random() - 0.5) * 13, ph: Math.random() * 6.28 });
     }
     // Night Fireflies (Page 9 Night!)
     const ffMat = new THREE.MeshBasicMaterial({ color: '#ffea80' });
     const ffGeo = new THREE.SphereGeometry(0.12, 8, 8);
-    for (let i = 0; i < 28; i++) {
+    for (let i = 0; i < poolSize(28); i++) {
       const m = new THREE.Mesh(ffGeo, ffMat); m.visible = false; this.dioramaRoot.add(m);
       this.fireflies.push({ mesh: m, bx: (Math.random() - 0.5) * 19, by: 1.6 + Math.random() * 4.2, bz: (Math.random() - 0.5) * 12, ph: Math.random() * 6.28 });
     }
     // Celebration Sparkles
     const spCols = ['#ffe062', '#ff9ab2', '#82e0f0', '#b8f082'];
     const spGeo = new THREE.OctahedronGeometry(0.15, 0);
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < poolSize(34); i++) {
       const m = new THREE.Mesh(spGeo, new THREE.MeshBasicMaterial({ color: spCols[i % spCols.length] })); m.visible = false; this.dioramaRoot.add(m);
       this.sparkles.push({ mesh: m, vx: 0, vy: 0, vz: 0, life: 0 });
     }
@@ -1212,10 +1303,17 @@ export class KukuPopupBookScene {
     this.curMood = theme.mood;
     if (this.audio) this.audio.setNightMode(theme.mood === 'night');
 
-    paintBookPageCanvas('left', this.pageW, this.pageH, theme.world, this.leftCanvas);
-    paintBookPageCanvas('right', this.pageW, this.pageH, theme.world, this.rightCanvas);
+    // The exposed page is already in place. Copy the reverse of the turning
+    // sheet into the other half instead of painting and uploading both again.
+    if (this.pageFlip.dir > 0) {
+      this.leftCanvas.getContext('2d').drawImage(this.flipBackCanvas, 0, 0);
+      this.leftTex.needsUpdate = true;
+    } else {
+      this.rightCanvas.getContext('2d').drawImage(this.flipFrontCanvas, 0, 0);
+      this.rightTex.needsUpdate = true;
+    }
     paintDeskCanvas(this.deskSize, this.deskSize, theme.world, this.deskCanvas);
-    this.leftTex.needsUpdate = true; this.rightTex.needsUpdate = true; this.deskTex.needsUpdate = true;
+    this.deskTex.needsUpdate = true;
 
     if (this.pageFlip.queuedDan != null && this.pageFlip.queuedDan !== targetDan) {
       const nextDan = this.pageFlip.queuedDan, nextDir = nextDan > targetDan ? 1 : -1;
@@ -1229,14 +1327,7 @@ export class KukuPopupBookScene {
     this.pageFlip.active = false; this.pageFlip.phase = 'idle'; this.pageFlip.speed = 1;
     this.dioramaRoot.visible = true;
 
-    // Show ONLY the new page's exclusive landmarks + Kero-chan!
-    for (let d = 1; d <= 9; d++) {
-      const show = d === targetDan;
-      for (const h of this.pageProps[d]) {
-        h.group.visible = show;
-        if (show) h.reset(0);
-      }
-    }
+    this._showPageProps(targetDan);
     for (const h of this.hinges) {
       if (h.pageDan != null && h.pageDan !== targetDan) continue;
       h.reset(0);
@@ -1285,10 +1376,13 @@ export class KukuPopupBookScene {
         bounce: new Spring({ value: 0, hz: 3.4, zeta: 0.42 }), baseY: Y, highlighted: false,
       });
     });
+    if (this.isMobile) this.arrayBatches = batchPrints(this.arrayRoot, this.padGroups.map(pg => pg.group));
     if (animate && this.audio) this.audio.flap(0.4, true, 0);
   }
 
   clearArray() {
+    for (const { mesh } of this.arrayBatches) mesh.dispose();
+    this.arrayBatches = [];
     for (const mesh of this.padMeshes) mesh.geometry.dispose();
     while (this.arrayRoot.children.length > 0) this.arrayRoot.remove(this.arrayRoot.children[0]);
     this.padGroups = []; this.padMeshes = []; this.arrayVisible = false; this.arrayFact = null;
@@ -1447,9 +1541,7 @@ export class KukuPopupBookScene {
 
   _raisePage() {
       this.dioramaRoot.visible = true;
-      for (let d = 1; d <= 9; d++) {
-        for (const h of this.pageProps[d]) h.group.visible = d === this.curPageDan;
-      }
+      this._showPageProps(this.curPageDan);
       for (const h of this.hinges) {
         if (h.pageDan != null && h.pageDan !== this.curPageDan) continue;
         h.reset(0);
@@ -1673,6 +1765,7 @@ export class KukuPopupBookScene {
     // Pop-up hinges + squash-flatten
     this.sakuraShake = Math.max(0, this.sakuraShake - dt * 2.2);
     for (const h of this.hinges) {
+      if (!h.group.visible) continue;
       const extra = this.sakuraHinges.includes(h) && this.sakuraShake > 0 ? Math.sin(t * 28) * 0.12 * this.sakuraShake : 0;
       h.sway = this.isOpen ? windSway(t, h.group.position.x, h.group.position.z, { amp: 0.75 * h.swayGain, hz: 0.48 }) + extra : 0;
       h.update(dt);
@@ -1707,10 +1800,13 @@ export class KukuPopupBookScene {
     PAPER_LIGHT.leak.value.copy(mb.leak); this.scene.background.copy(mb.bg);
     for (const c of this.glowCards) { if (c.userData?.setGlow) c.userData.setGlow(mb.glow); }
     if (this.lanternMat) this.lanternMat.emissiveIntensity = mb.glow * 0.95;
-    for (const l of this.lamps) {
-      const onPage = l.pageDan === this.curPageDan;
-      l.light.intensity = onPage ? (mb.lamp * l.k + (this.doorTarget > 0.5 && l.pageDan === 7 ? 2.4 : 0)) : 0;
+    const lamp = this.lamps.get(this.curPageDan);
+    if (lamp) {
+      this.pageLamp.position.copy(lamp.position);
+      this.pageLamp.color.setHex(lamp.color);
+      this.pageLamp.distance = lamp.distance;
     }
+    this.pageLamp.intensity = lamp ? mb.lamp * lamp.k + (this.doorTarget > .5 && this.curPageDan === 7 ? 2.4 : 0) : 0;
     if (this.post) { this.post.o.exposure = mb.exposure; this.post.o.saturation = mb.sat; this.post.apply(); }
     else this.renderer.toneMappingExposure = mb.exposure * 1.08;
 
@@ -1912,13 +2008,36 @@ export class KukuPopupBookScene {
   }
 
   _render() {
+    if (this.isMobile) {
+      // Shadows move very little between frames while the child counts.
+      // Keep the full update cadence for the actual book and page motion.
+      if (this.time >= this.nextShadowAt || this.pageFlip.active || this.openPhase !== 'ready') {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.nextShadowAt = this.time + (this.pixelBudget < 1_000_000 ? .095 : .06);
+      }
+      this.scene.updateMatrixWorld();
+      if (this.dioramaRoot.visible) {
+        syncPrints(this.plantBatches);
+        syncPrints(this.arrayBatches);
+      }
+    }
     if (this.post) { try { this.post.render(this.time); return; } catch { this.post = null; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; } }
     this.renderer.render(this.scene, this.camera);
   }
 
   _startLoop() {
+    this.needsFrame = true;
     let last = performance.now();
     this.renderer.setAnimationLoop((now) => {
+      if (document.hidden) { last = now; return; }
+      if (!this.needsFrame && !this.isOpen && !this.dioramaRoot.visible &&
+          Math.abs(this.coverSpring.x - this.bookTargetAngle) < .001 &&
+          Math.abs(this.camCurDist - this.camDist) < .01 && this.camPreset === 'cover') {
+        last = now;
+        return;
+      }
+      this.needsFrame = false;
+      this._sampleFrame(now - last);
       const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
       this._step(dt); this._render();
     });
