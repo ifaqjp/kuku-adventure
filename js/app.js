@@ -107,6 +107,20 @@ function init() {
     });
   });
 
+  const voiceList = $('voiceList');
+  audio.onVoicesChanged = () => {
+    voiceList.replaceChildren(new Option('おまかせ', ''));
+    for (const v of audio.voices) voiceList.add(new Option(v.name, v.voiceURI));
+    voiceList.value = audio._jaVoice?.voiceURI === audio.preferredVoice ? audio.preferredVoice : '';
+    $('voiceChoice').hidden = audio.voices.length < 2;
+  };
+  audio.onVoicesChanged();
+  voiceList.onchange = () => {
+    audio.unlock();
+    audio.selectVoice(voiceList.value);
+    audio.speak('こんにちは！ ケロちゃんだよ！');
+  };
+
   $('btnVoice').addEventListener('click', () => {
     audio.unlock();
     const next = !audio.voiceOn;
@@ -700,7 +714,7 @@ async function startRhythmLoop() {
     showSpeech(state.rhythmHideAns ? `${f.front}…… こたえは なあに？` : `${f.front} ${f.back}！`);
 
     if (state.rhythmHideAns) {
-      await audio.speak(f.front, { rate: 0.94 });
+      await audio.speak(f.front);
       if (!state.rhythmPlaying || token !== state.rhythmToken) return;
       audio.chimeBeat(false);
       await wait(1250); // Golden active-recall pause for child to shout the answer!
@@ -711,9 +725,9 @@ async function startRhythmLoop() {
       showRhythmCard(b, true);
       scene.setFrogMood('happy');
       showSpeech(`${f.front} ${f.back}！`);
-      await audio.speak(f.back, { rate: 1.0 });
+      await audio.speak(f.back);
     } else {
-      await audio.speak(f.speechFull, { rate: 0.96 });
+      await audio.speak(f.speechFull);
     }
 
     if (!state.rhythmPlaying || token !== state.rhythmToken) return;

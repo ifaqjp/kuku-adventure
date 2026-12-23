@@ -722,7 +722,10 @@ html, body {
 .top-bar { max-width:1220px; position:relative; pointer-events:none }
 .top-bar button, .mode-tabs, #options { pointer-events:auto }
 #options, .dan-strip { padding:10px; background:#fff6df; box-shadow:0 6px 14px #43271044; border-radius:14px; z-index:3 }
-#options { position:absolute; right:0; top:calc(100% + 9px); display:flex; gap:6px }
+#options { position:absolute; right:0; top:calc(100% + 9px); display:grid; grid-template-columns:auto auto auto; gap:6px }
+#voiceChoice { grid-column:1/-1; font-size:14px; font-weight:700; color:var(--ink-dark) }
+#voiceChoice:not([hidden]) { display:flex; align-items:center; gap:8px }
+#voiceList { width:0; flex:1; height:46px; font:inherit; font-size:16px; color:inherit; background:#fffaf0; border:1px solid #c4a072; border-radius:9px; padding:4px }
 .dan-strip { position:absolute; top:52px; left:0; display:grid; grid-template-columns:repeat(3,1fr); width:min(420px,100%); overflow:visible }
 .dan-chip { height:54px; flex-direction:column; justify-content:center; gap:1px; padding:0 }
 .book-tab, #reveal { background:#b1432d; color:#fff9dd; border:2px solid #ffdf93 }

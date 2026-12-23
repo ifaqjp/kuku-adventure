@@ -7,7 +7,7 @@ export const DAN_THEMES = {
     mood: 'day', deskBg: '#ede0c6',
     sticker: '🐸', group: 'はっぱ',
     intro: 'はっぱに こがえるを のせて あさの いけへ！',
-    one: 'はっぱ 1まいに こがえるが 1ぴき', speech: 'はっぱ いちまいに、こがえるが いっぴき。',
+    one: 'はっぱ 1まいに こがえるが 1ぴき', speech: '葉っぱに、子ガエルがいっぴき乗ってるね。',
     ending: 'おひさま おはよう！ みんな おきたよ！',
   },
   2: {
@@ -16,7 +16,7 @@ export const DAN_THEMES = {
     mood: 'ocean', deskBg: '#d4e8ec',
     sticker: '🐠', group: 'かいがら',
     intro: 'たこさんの ところへ おさかなを よぼう！',
-    one: 'かいがら 1まいに さかなが 2ひき', speech: 'かいがら いちまいに、さかなが にひき。',
+    one: 'かいがら 1まいに さかなが 2ひき', speech: '貝がらひとつに、お魚がにひきいるよ。',
     ending: 'たこさんが とびはねたよ！',
   },
   3: {
@@ -25,7 +25,7 @@ export const DAN_THEMES = {
     mood: 'day', deskBg: '#f3e2dc',
     sticker: '🌸', group: 'き',
     intro: 'さくらの おかに はなを さかせよう！',
-    one: 'き 1ぽんに はなが 3つ', speech: 'き いっぽんに、はなが みっつ。',
+    one: 'き 1ぽんに はなが 3つ', speech: '一本の木に、桜がみっつ咲いたね。',
     ending: 'さくらが まんかい！ はなびら ひらひら',
   },
   4: {
@@ -34,7 +34,7 @@ export const DAN_THEMES = {
     mood: 'day', deskBg: '#eae2c8',
     sticker: '🐑', group: 'ひつじ',
     intro: 'ひつじの あしあとを おいかけよう！',
-    one: 'ひつじ 1ぴきに あしあとが 4つ', speech: 'ひつじ いっぴきに、あしあとが よっつ。',
+    one: 'ひつじ 1ぴきに あしあとが 4つ', speech: '羊がいっぴき。足あとが、よっつあるね。',
     ending: 'ふうしゃが まわった！ まきばに ついたよ',
   },
   5: {
@@ -43,7 +43,7 @@ export const DAN_THEMES = {
     mood: 'day', deskBg: '#f6e4dc',
     sticker: '🍬', group: 'はこ',
     intro: 'おしろの パーティーに あめを とどけよう！',
-    one: 'ひとはこに あめが 5こ', speech: 'ひとはこに、あめが ごこ。',
+    one: 'ひとはこに あめが 5こ', speech: '箱の中に、あめが五個入ってるよ。',
     ending: 'ケーキの おしろで パーティーだ！',
   },
   6: {
@@ -52,7 +52,7 @@ export const DAN_THEMES = {
     mood: 'day', deskBg: '#dfe9f4',
     sticker: '🎈', group: 'ききゅう',
     intro: 'にじの むこうへ ほしを はこぼう！',
-    one: 'ききゅう 1つに ほしが 6こ', speech: 'ききゅう ひとつに、ほしが ろっこ。',
+    one: 'ききゅう 1つに ほしが 6こ', speech: '気球を見て。星がろっこあるね。',
     ending: 'ほしを のせて ききゅうが しゅっぱつ！',
   },
   7: {
@@ -61,7 +61,7 @@ export const DAN_THEMES = {
     mood: 'golden', deskBg: '#ebd5b8',
     sticker: '🍄', group: 'かご',
     intro: 'うさぎさんに きのこを とどけよう！',
-    one: 'ひとつの かごに きのこが 7こ', speech: 'ひとつの かごに、きのこが ななこ。',
+    one: 'ひとつの かごに きのこが 7こ', speech: 'このかごには、きのこが七個入ってるよ。',
     ending: 'うさぎさんが ドアを あけたよ！',
   },
   8: {
@@ -70,7 +70,7 @@ export const DAN_THEMES = {
     mood: 'winter', deskBg: '#dce6f0',
     sticker: '❄️', group: 'ゆきだるま',
     intro: 'ゆきだるまに ゆきの かざりを つけよう！',
-    one: 'ゆきだるま 1つに ゆきの はなが 8こ', speech: 'ゆきだるま ひとつに、ゆきの はなが はっこ。',
+    one: 'ゆきだるま 1つに ゆきの はなが 8こ', speech: '雪だるまのまわりに、雪の花がはっこあるよ。',
     ending: 'ゆきだるまが うれしくて ジャンプ！',
   },
   9: {
@@ -79,7 +79,7 @@ export const DAN_THEMES = {
     mood: 'night', deskBg: '#222d4e',
     sticker: '🏮', group: 'ちょうちん',
     intro: 'ようせいの みちを ほたるで てらそう！',
-    one: 'ちょうちん 1つに ほたるが 9ひき', speech: 'ちょうちん ひとつに、ほたるが きゅうひき。',
+    one: 'ちょうちん 1つに ほたるが 9ひき', speech: 'ちょうちんの中に、ホタルがきゅうひきいるね。',
     ending: 'みちが ひかった！ ようせいが きたよ！',
   },
 };

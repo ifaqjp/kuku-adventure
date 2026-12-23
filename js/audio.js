@@ -1,4 +1,5 @@
 // Tactile papercraft foley (PaperSound) + gentle wooden marimba/felt piano BGM + iPad Safari Japanese TTS.
+import { japaneseVoice, spokenLine } from './speech.js';
 import { PaperSound, FLAP_PRESETS } from '../lib/paper-sound.js';
 import { scheduleHarpPluck, scheduleWarmBell } from '../lib/paper-music.js';
 
@@ -18,19 +19,17 @@ export class KukuAudio {
     this._bgmStep = 0;
     this._nightMode = false;
     this._jaVoice = null;
+    this.voices = [];
+    try { this.preferredVoice = localStorage.getItem('kuku_ja_voice'); } catch {}
+    this.speaking = false;
     this._speakTimer = null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const pick = () => {
         const voices = window.speechSynthesis.getVoices() || [];
-        const ja = voices.filter((v) => /^ja/i.test(v.lang));
-        // Prefer Apple Kyoko / O-Ren / Hattori on iPadOS & macOS
-        this._jaVoice =
-          ja.find((v) => /kyoko/i.test(v.name)) ||
-          ja.find((v) => /o-ren|oren|siri/i.test(v.name)) ||
-          ja.find((v) => /google/i.test(v.name)) ||
-          ja[0] ||
-          null;
+        this.voices = voices.filter(v => /^ja(?:[-_]|$)/i.test(v.lang));
+        this._jaVoice = japaneseVoice(this.voices, this.preferredVoice);
+        this.onVoicesChanged?.();
       };
       pick();
       window.speechSynthesis.onvoiceschanged = pick;
@@ -74,11 +73,22 @@ export class KukuAudio {
     this._nightMode = !!isNight;
   }
 
+  selectVoice(uri) {
+    this.preferredVoice = uri;
+    this._jaVoice = japaneseVoice(this.voices, uri);
+    try { localStorage.setItem('kuku_ja_voice', uri); } catch {}
+  }
+
+  _mixSpeech(active) {
+    this.speaking = active;
+    if (!this.bgmGain || !this.ctx) return;
+    const level = this.bgmOn ? (active ? .1 : .34) : .0001;
+    this.bgmGain.gain.setTargetAtTime(level, this.ctx.currentTime, active ? .04 : .19);
+  }
+
   setBgm(on) {
     this.bgmOn = !!on;
-    if (this.bgmGain && this.ctx) {
-      this.bgmGain.gain.setTargetAtTime(this.bgmOn ? 0.34 : 0.0001, this.ctx.currentTime, 0.12);
-    }
+    this._mixSpeech(this.speaking);
     if (this.bgmOn && this.unlocked && !this._bgmTimer) this.startBgm();
     if (!this.bgmOn && this._bgmTimer) {
       clearInterval(this._bgmTimer);
@@ -219,52 +229,43 @@ export class KukuAudio {
   stopSpeech() {
     clearTimeout(this._speakTimer);
     this.finishSpeech?.();
-    this.finishSpeech = null;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
+    if (typeof window !== 'undefined' && window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch {}
     }
   }
 
-  /**
-   * Speak Japanese text reliably on iPad Safari.
-   * Returns a Promise that resolves when utterance finishes (or times out safely).
-   */
-  speak(text, { rate = 0.96, pitch = 1.12 } = {}) {
-    return new Promise((resolve) => {
-      if (!this.voiceOn || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+  // Always release the caller, including when a new card interrupts a line.
+  speak(text) {
+    this.stopSpeech();
+    if (!this.voiceOn || typeof window === 'undefined' || !window.speechSynthesis) {
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      let guard;
+      const finish = () => {
+        if (this.finishSpeech !== finish) return;
+        clearTimeout(guard);
+        this.finishSpeech = null;
+        this._mixSpeech(false);
         resolve();
-        return;
-      }
-      this.stopSpeech();
-      // iPad Safari needs a brief pause after cancel() before speak() or it drops the utterance.
-      this.finishSpeech = resolve;
+      };
+      this.finishSpeech = finish;
+      // Safari can drop an utterance started immediately after cancel().
       this._speakTimer = setTimeout(() => {
         try {
-          const u = new SpeechSynthesisUtterance(text);
+          const { words, rate } = spokenLine(text);
+          const u = new SpeechSynthesisUtterance(words);
           u.lang = 'ja-JP';
           if (this._jaVoice) u.voice = this._jaVoice;
           u.rate = rate;
-          u.pitch = pitch;
-          u.volume = 1.0;
-          let done = false;
-          const finish = () => {
-            if (done) return;
-            done = true;
-            clearTimeout(guard);
-            resolve();
+          u.pitch = 1;
+          u.onstart = () => {
+            if (this.finishSpeech === finish) this._mixSpeech(true);
           };
-          const guard = setTimeout(finish, Math.max(2400, text.length * 240));
-          this.finishSpeech = finish;
-          u.onend = finish;
-          u.onerror = finish;
+          u.onend = u.onerror = finish;
+          guard = setTimeout(finish, Math.max(3200, words.length * 300));
           window.speechSynthesis.speak(u);
-        } catch {
-          resolve();
-        }
+        } catch { finish(); }
       }, 45);
     });
   }
