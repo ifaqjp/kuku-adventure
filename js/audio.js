@@ -1,3 +1,5 @@
+import { Narration } from './narration.js';
+import { cues } from './voice-cues.js';
 // Tactile papercraft foley (PaperSound) + gentle wooden marimba/felt piano BGM + iPad Safari Japanese TTS.
 import { japaneseVoice, spokenLine } from './speech.js';
 import { PaperSound, FLAP_PRESETS } from '../lib/paper-sound.js';
@@ -22,6 +24,8 @@ export class KukuAudio {
     this.voices = [];
     try { this.preferredVoice = localStorage.getItem('kuku_ja_voice'); } catch {}
     this.speaking = false;
+    this.narration = null;
+    this.sequence = 0;
     this._speakTimer = null;
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -43,6 +47,7 @@ export class KukuAudio {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
         this.ctx = new AC();
+        this.narration = new Narration(this.ctx, cues);
         this.master = this.ctx.createGain();
         this.master.gain.value = 0.72;
         this.master.connect(this.ctx.destination);
@@ -51,7 +56,7 @@ export class KukuAudio {
         this.bgmGain.connect(this.master);
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && ['suspended', 'interrupted'].includes(this.ctx.state)) {
       this.ctx.resume().catch(() => {});
     }
     // Warm up iPad Safari speechSynthesis inside user gesture
@@ -65,6 +70,7 @@ export class KukuAudio {
         // ignore
       }
     }
+    if (!this.unlocked) this.preload('hello');
     this.unlocked = true;
     if (this.bgmOn && !this._bgmTimer) this.startBgm();
   }
@@ -226,7 +232,18 @@ export class KukuAudio {
     });
   }
 
+  get useBookVoice() {
+    return !this.preferredVoice || this.preferredVoice === 'book';
+  }
+
+  preload(track) {
+    if (this.useBookVoice && this.voiceOn) this.narration?.load(track);
+  }
+
   stopSpeech() {
+    this.sequence++;
+    this.narration?.stop();
+    if (this.speaking) this._mixSpeech(false);
     clearTimeout(this._speakTimer);
     this.finishSpeech?.();
     if (typeof window !== 'undefined' && window.speechSynthesis) {
@@ -235,11 +252,28 @@ export class KukuAudio {
   }
 
   // Always release the caller, including when a new card interrupts a line.
-  speak(text) {
+  async speak(text, ...parts) {
     this.stopSpeech();
-    if (!this.voiceOn || typeof window === 'undefined' || !window.speechSynthesis) {
-      return Promise.resolve();
+    if (!this.voiceOn) return;
+    const sequence = this.sequence;
+    if (this.narration && this.useBookVoice) {
+      // Keep the complete sentence for device speech, including spacing.
+      const lines = parts.length ? parts : [text];
+      if (lines.every(line => cues[line])) {
+        for (const line of lines) {
+          const status = await this.narration.play(line, () => this._mixSpeech(true));
+          if (sequence !== this.sequence) return;
+          this._mixSpeech(false);
+          if (status === 'missing') return this._deviceSpeech(line === lines[0] ? text : line);
+        }
+        return;
+      }
     }
+    return this._deviceSpeech(text);
+  }
+
+  _deviceSpeech(text) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) return Promise.resolve();
     return new Promise(resolve => {
       let guard;
       const finish = () => {

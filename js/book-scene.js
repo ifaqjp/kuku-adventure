@@ -1741,7 +1741,8 @@ export class KukuPopupBookScene {
         this.frogRig.waveTime=1.85;
         this.onGreet?.();
       }
-      if (this.openPhase === 'hello' && t-this.phaseTime>2.1) {
+      if (this.openPhase === 'hello' && t-this.phaseTime>2.1 &&
+          (!this.audio?.narration?.current || t-this.phaseTime>3.2)) {
         this.openPhase='ready';
         this.onReady?.();
       }
@@ -1870,7 +1871,7 @@ export class KukuPopupBookScene {
       const happy = f.mood === 'happy';
       f.normalEyesGroup.visible = !happy && !blinking;
       f.happyEyesGroup.visible = !f.normalEyesGroup.visible;
-      const talking = this.audio?.voiceOn && window.speechSynthesis?.speaking && Math.sin(t*19) > -.18;
+      const talking = this.audio?.voiceOn && this.audio.speaking && Math.sin(t*19) > -.18;
       f.openMouth.visible = happy || talking;
       f.smileMesh.visible = !f.openMouth.visible;
       f.head.rotation.z = .043*Math.sin(t*1.7) + (happy ? .09 : 0);

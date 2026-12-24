@@ -87,6 +87,7 @@ function init() {
     $('topBar').classList.add('hidden');
     showSpeech('こんにちは！ ケロちゃんだよ！');
     audio.speak('こんにちは！ ケロちゃんだよ！');
+    audio.preload('dan' + scene.curPageDan);
   };
   scene.onReady = () => {
     $('topBar').classList.remove('hidden');
@@ -109,10 +110,11 @@ function init() {
 
   const voiceList = $('voiceList');
   audio.onVoicesChanged = () => {
-    voiceList.replaceChildren(new Option('おまかせ', ''));
+    voiceList.replaceChildren(new Option('えほんのこえ（AI）', 'book'), new Option('端末のこえ', 'device'));
     for (const v of audio.voices) voiceList.add(new Option(v.name, v.voiceURI));
-    voiceList.value = audio._jaVoice?.voiceURI === audio.preferredVoice ? audio.preferredVoice : '';
-    $('voiceChoice').hidden = audio.voices.length < 2;
+    voiceList.value = audio.useBookVoice ? 'book'
+      : audio._jaVoice?.voiceURI === audio.preferredVoice ? audio.preferredVoice : 'device';
+    $('voiceChoice').hidden = false;
   };
   audio.onVoicesChanged();
   voiceList.onchange = () => {
@@ -282,6 +284,7 @@ function selectDan(dan, { announce = true } = {}) {
   stopRhythm();
   cancelActivity();
   state.dan = dan;
+  audio.preload('dan' + dan);
   state.b = null;
   applyThemeCss(dan);
   renderDanStrip();
@@ -606,7 +609,7 @@ function handlePadTap(padIdx) {
   scene.highlightPad(padIdx);
   audio.countNote(padIdx);
   showCountToast(`${total}`);
-  audio.speak(`${total}`);
+  audio.speak(String(total), getFact(a, padIdx + 1).id + '-answer');
 }
 
 async function runSkipCount(fact) {
@@ -725,7 +728,7 @@ async function startRhythmLoop() {
       showRhythmCard(b, true);
       scene.setFrogMood('happy');
       showSpeech(`${f.front} ${f.back}！`);
-      await audio.speak(f.back);
+      await audio.speak(f.back, f.id + '-answer');
     } else {
       await audio.speak(f.speechFull);
     }
@@ -818,7 +821,7 @@ function showQuizHint() {
   scene.showMultiplicationArray(f.a, f.b, { animate: true });
   scene.setCameraPreset('pond');
   showSpeech(hintLine(f.a));
-  audio.speak(`${f.a}が ${f.b}つぶん あるよ`);
+  audio.speak(`${f.a}が ${f.b}つぶん あるよ`, `${f.a}が`, `${f.b}つぶん あるよ`);
 }
 
 async function handleQuizAnswer(btnEl, picked) {
@@ -848,7 +851,7 @@ async function handleQuizAnswer(btnEl, picked) {
     const praise = state.missed ? 'なおせたね！' : state.quizHintShown ? 'いっしょに できたね！' : PRAISE_LINES[Math.floor(Math.random() * PRAISE_LINES.length)];
     const streakTxt = res.streak >= 3 ? ` 🔥${res.streak}れんぞく！` : '';
     showSpeech(`${praise} ${f.front} ${f.back}！${streakTxt}`);
-    await audio.speak(`${praise} ${f.speechFull}`);
+    await audio.speak(`${praise} ${f.speechFull}`, praise, f.speechFull);
 
     await wait(950);
     if (token===state.countingToken && state.open && state.mode === 'quiz') nextQuizQuestion();
